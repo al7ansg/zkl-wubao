@@ -1,0 +1,2186 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>拦截误报分析系统</title>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <style>
+        :root {
+            --primary: #1a1a2e;
+            --secondary: #16213e;
+            --accent: #e94560;
+            --success: #00d9a5;
+            --warning: #ffc93c;
+            --text-primary: #eaeaea;
+            --text-secondary: #8b8b8b;
+            --card-bg: #232741;
+            --border: #3d3f6e;
+            --shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            --radius: 12px;
+            --radius-sm: 8px;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: "Noto Sans SC", "PingFang SC", sans-serif;
+            background: var(--primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            line-height: 1.6;
+        }
+
+        .header {
+            background: var(--secondary);
+            padding: 16px 32px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--border);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .logo-icon {
+            width: 40px;
+            height: 40px;
+            background: linear-gradient(135deg, var(--accent), #ff6b8a);
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+        }
+
+        .logo-text {
+            font-size: 20px;
+            font-weight: 700;
+            background: linear-gradient(90deg, var(--text-primary), var(--success));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .header-stats {
+            display: flex;
+            gap: 24px;
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .stat-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .stat-value {
+            color: var(--success);
+            font-weight: 600;
+            font-family: "JetBrains Mono", monospace;
+        }
+
+        .main {
+            display: grid;
+            grid-template-columns: 420px 1fr;
+            gap: 24px;
+            padding: 24px;
+            max-width: 1600px;
+            margin: 0 auto;
+        }
+
+        @media (max-width: 1024px) {
+            .main {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .card {
+            background: var(--card-bg);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            border: 1px solid var(--border);
+        }
+
+        .card-header {
+            padding: 20px 24px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .card-title {
+            font-size: 16px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .card-body {
+            padding: 24px;
+        }
+
+        .input-section {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+
+        .module-tabs {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 20px;
+            background: var(--primary);
+            padding: 6px;
+            border-radius: var(--radius-sm);
+        }
+
+        .module-tab {
+            flex: 1;
+            padding: 14px 20px;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 14px;
+            font-family: inherit;
+            cursor: pointer;
+            border-radius: 6px;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .module-tab:hover {
+            color: var(--text-primary);
+            background: rgba(255,255,255,0.05);
+        }
+
+        .module-tab.active {
+            background: linear-gradient(135deg, var(--accent), #ff6b8a);
+            color: white;
+            font-weight: 600;
+            box-shadow: 0 4px 12px rgba(233, 69, 96, 0.3);
+        }
+
+        .module-content {
+            display: none;
+        }
+
+        .module-content.active {
+            display: block;
+        }
+
+        .module-intro {
+            background: var(--primary);
+            border-radius: var(--radius-sm);
+            padding: 16px;
+            margin-bottom: 20px;
+            border-left: 3px solid var(--accent);
+        }
+
+        .module-intro h3 {
+            font-size: 15px;
+            margin-bottom: 8px;
+            color: var(--text-primary);
+        }
+
+        .module-intro p {
+            font-size: 13px;
+            color: var(--text-secondary);
+            line-height: 1.6;
+        }
+
+        .result-stats {
+            display: flex;
+            gap: 16px;
+            margin-bottom: 16px;
+            flex-wrap: wrap;
+        }
+
+        .stat-card {
+            background: var(--primary);
+            padding: 12px 20px;
+            border-radius: var(--radius-sm);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .stat-card .icon {
+            font-size: 24px;
+        }
+
+        .stat-card .info .label {
+            font-size: 11px;
+            color: var(--text-secondary);
+        }
+
+        .stat-card .info .value {
+            font-size: 18px;
+            font-weight: 600;
+            color: var(--success);
+        }
+
+        .vuln-list {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin-top: 16px;
+        }
+
+        .vuln-item {
+            background: var(--primary);
+            border-radius: var(--radius-sm);
+            padding: 16px;
+            border-left: 4px solid var(--warning);
+        }
+
+        .vuln-item.false-positive {
+            border-left-color: var(--success);
+        }
+
+        .vuln-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+
+        .vuln-name {
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .vuln-cve {
+            font-size: 12px;
+            color: var(--text-secondary);
+            font-family: "JetBrains Mono", monospace;
+        }
+
+        .vuln-detail {
+            font-size: 13px;
+            color: var(--text-secondary);
+            line-height: 1.6;
+        }
+
+        .input-tabs {
+            display: flex;
+            gap: 8px;
+            background: var(--primary);
+            padding: 6px;
+            border-radius: var(--radius-sm);
+        }
+
+        .input-tab {
+            flex: 1;
+            padding: 10px 16px;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 14px;
+            font-family: inherit;
+            cursor: pointer;
+            border-radius: 6px;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .input-tab:hover {
+            color: var(--text-primary);
+            background: rgba(255,255,255,0.05);
+        }
+
+        .input-tab.active {
+            background: var(--accent);
+            color: white;
+            font-weight: 500;
+        }
+
+        .drop-zone {
+            border: 2px dashed var(--border);
+            border-radius: var(--radius);
+            padding: 40px 24px;
+            text-align: center;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            position: relative;
+        }
+
+        .drop-zone:hover, .drop-zone.dragover {
+            border-color: var(--accent);
+            background: rgba(233, 69, 96, 0.05);
+        }
+
+        .drop-zone-icon {
+            font-size: 48px;
+            margin-bottom: 16px;
+            opacity: 0.6;
+        }
+
+        .drop-zone-text {
+            color: var(--text-secondary);
+            font-size: 14px;
+            margin-bottom: 12px;
+        }
+
+        .drop-zone-hint {
+            font-size: 12px;
+            color: var(--text-secondary);
+            opacity: 0.7;
+        }
+
+        .file-input {
+            display: none;
+        }
+
+        .text-input {
+            width: 100%;
+            min-height: 200px;
+            background: var(--primary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 16px;
+            color: var(--text-primary);
+            font-family: "JetBrains Mono", monospace;
+            font-size: 13px;
+            resize: vertical;
+            transition: border-color 0.3s ease;
+        }
+
+        .text-input:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+
+        .text-input::placeholder {
+            color: var(--text-secondary);
+        }
+
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: var(--radius-sm);
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            font-family: inherit;
+        }
+
+        .btn-primary {
+            background: var(--accent);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #d63d56;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 16px rgba(233, 69, 96, 0.4);
+        }
+
+        .btn-secondary {
+            background: var(--border);
+            color: var(--text-primary);
+        }
+
+        .btn-secondary:hover {
+            background: #4a4d8a;
+        }
+
+        .btn-success {
+            background: var(--success);
+            color: var(--primary);
+        }
+
+        .btn-success:hover {
+            background: #00c795;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none !important;
+        }
+
+        .analyze-btn {
+            width: 100%;
+            padding: 16px;
+            font-size: 15px;
+        }
+
+        .results-section {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .results-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .results-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .results-count {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .results-count strong {
+            color: var(--success);
+            font-family: "JetBrains Mono", monospace;
+        }
+
+        .results-list {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            max-height: calc(100vh - 250px);
+            overflow-y: auto;
+            padding-right: 8px;
+        }
+
+        .results-list::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .results-list::-webkit-scrollbar-track {
+            background: var(--primary);
+            border-radius: 3px;
+        }
+
+        .results-list::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 3px;
+        }
+
+        .result-card {
+            background: var(--primary);
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border);
+            overflow: hidden;
+            transition: all 0.3s ease;
+        }
+
+        .result-card:hover {
+            border-color: var(--accent);
+            transform: translateX(4px);
+        }
+
+        .result-header {
+            padding: 16px;
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+            cursor: pointer;
+        }
+
+        .result-info {
+            flex: 1;
+        }
+
+        .result-id {
+            font-size: 12px;
+            color: var(--text-secondary);
+            margin-bottom: 4px;
+        }
+
+        .result-url {
+            font-family: "JetBrains Mono", monospace;
+            font-size: 13px;
+            color: var(--warning);
+            word-break: break-all;
+            margin-bottom: 8px;
+        }
+
+        .result-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .meta-tag {
+            font-size: 11px;
+            padding: 4px 8px;
+            border-radius: 4px;
+            background: var(--card-bg);
+            color: var(--text-secondary);
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .meta-tag.method {
+            background: rgba(0, 217, 165, 0.15);
+            color: var(--success);
+        }
+
+        .meta-tag.ip {
+            background: rgba(255, 201, 60, 0.15);
+            color: var(--warning);
+        }
+
+        .result-status {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 8px;
+        }
+
+        .status-badge {
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .status-badge.high {
+            background: rgba(233, 69, 96, 0.2);
+            color: var(--accent);
+        }
+
+        .status-badge.medium {
+            background: rgba(255, 201, 60, 0.2);
+            color: var(--warning);
+        }
+
+        .status-badge.low {
+            background: rgba(0, 217, 165, 0.2);
+            color: var(--success);
+        }
+
+        .result-detail {
+            display: none;
+            padding: 0 16px 16px;
+        }
+
+        .result-detail.show {
+            display: block;
+            animation: slideDown 0.3s ease;
+        }
+
+        @keyframes slideDown {
+            from {
+                opacity: 0;
+                transform: translateY(-10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .detail-section {
+            margin-top: 16px;
+            padding-top: 16px;
+            border-top: 1px solid var(--border);
+        }
+
+        .detail-title {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .detail-content {
+            font-size: 13px;
+            line-height: 1.8;
+            color: var(--text-primary);
+        }
+
+        .analysis-box {
+            background: var(--card-bg);
+            border-radius: var(--radius-sm);
+            padding: 16px;
+            border-left: 3px solid var(--success);
+        }
+
+        .reply-box {
+            background: rgba(0, 217, 165, 0.1);
+            border-radius: var(--radius-sm);
+            padding: 16px;
+            border-left: 3px solid var(--accent);
+            position: relative;
+        }
+
+        .reply-text {
+            font-size: 14px;
+            line-height: 1.8;
+            white-space: pre-wrap;
+        }
+
+        .copy-btn {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            padding: 6px 12px;
+            font-size: 12px;
+            background: var(--accent);
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .copy-btn:hover {
+            background: #d63d56;
+        }
+
+        .copy-btn.copied {
+            background: var(--success);
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 60px 24px;
+            color: var(--text-secondary);
+        }
+
+        .empty-icon {
+            font-size: 64px;
+            margin-bottom: 16px;
+            opacity: 0.4;
+        }
+
+        .empty-text {
+            font-size: 16px;
+            margin-bottom: 8px;
+        }
+
+        .empty-hint {
+            font-size: 13px;
+            opacity: 0.7;
+        }
+
+        .loading {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 60px 24px;
+        }
+
+        .spinner {
+            width: 48px;
+            height: 48px;
+            border: 4px solid var(--border);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 16px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .loading-text {
+            color: var(--text-secondary);
+            font-size: 14px;
+        }
+
+        .progress-bar {
+            width: 200px;
+            height: 4px;
+            background: var(--border);
+            border-radius: 2px;
+            margin-top: 12px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: var(--accent);
+            border-radius: 2px;
+            transition: width 0.3s ease;
+        }
+
+        .preview-images {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 12px;
+        }
+
+        .preview-thumb {
+            width: 80px;
+            height: 80px;
+            border-radius: 6px;
+            object-fit: cover;
+            border: 2px solid var(--border);
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .preview-thumb:hover {
+            border-color: var(--accent);
+            transform: scale(1.05);
+        }
+
+        .toast {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            padding: 16px 24px;
+            background: var(--card-bg);
+            border-radius: var(--radius-sm);
+            box-shadow: var(--shadow);
+            border-left: 4px solid var(--success);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            transform: translateY(100px);
+            opacity: 0;
+            transition: all 0.3s ease;
+            z-index: 1000;
+        }
+
+        .toast.show {
+            transform: translateY(0);
+            opacity: 1;
+        }
+
+        .toast-icon {
+            font-size: 20px;
+        }
+
+        .export-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s ease;
+        }
+
+        .export-modal.show {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .modal-content {
+            background: var(--card-bg);
+            border-radius: var(--radius);
+            padding: 24px;
+            width: 90%;
+            max-width: 500px;
+            transform: scale(0.9);
+            transition: all 0.3s ease;
+        }
+
+        .export-modal.show .modal-content {
+            transform: scale(1);
+        }
+
+        .modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 20px;
+        }
+
+        .modal-title {
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            font-size: 24px;
+            cursor: pointer;
+            padding: 4px;
+        }
+
+        .modal-close:hover {
+            color: var(--text-primary);
+        }
+
+        .export-options {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .export-option {
+            padding: 16px;
+            background: var(--primary);
+            border: 2px solid var(--border);
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .export-option:hover {
+            border-color: var(--accent);
+            background: rgba(233, 69, 96, 0.05);
+        }
+
+        .export-icon {
+            font-size: 24px;
+        }
+
+        .export-info h4 {
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        .export-info p {
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <div class="logo">
+            <div class="logo-icon">🛡️</div>
+            <span class="logo-text">拦截误报分析系统</span>
+        </div>
+        <div class="header-stats">
+            <div class="stat-item">
+                <span>今日分析:</span>
+                <span class="stat-value" id="todayCount">0</span>
+            </div>
+            <div class="stat-item">
+                <span>误报识别:</span>
+                <span class="stat-value" id="falsePositiveRate">-</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="main">
+        <div class="card input-section-card">
+            <div class="card-header">
+                <div class="card-title">
+                    <span>📥</span>
+                    输入分析内容
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="module-tabs">
+                    <button class="module-tab active" data-module="leichi">
+                        <span>🛡️</span> 雷池 WAF
+                    </button>
+                    <button class="module-tab" data-module="muyun">
+                        <span>☁️</span> 牧云 CTP
+                    </button>
+                    <button class="module-tab" data-module="dongjian">
+                        <span>🔍</span> 洞鉴 SAR
+                    </button>
+                </div>
+
+                <!-- 雷池模块 -->
+                <div class="module-content active" id="leichiModule">
+                    <div class="module-intro">
+                        <h3>🛡️ 雷池 WAF 误报分析</h3>
+                        <p>分析WAF拦截的HTTP请求，识别误报并生成客户回复话术。支持完整HTTP请求头、日志格式输入。</p>
+                    </div>
+                    <div class="input-section">
+                        <div class="input-tabs">
+                            <button class="input-tab active" data-type="image">
+                                <span>🖼️</span> 图片
+                            </button>
+                            <button class="input-tab" data-type="document">
+                                <span>📄</span> 文档
+                            </button>
+                            <button class="input-tab" data-type="text">
+                                <span>📝</span> 文字
+                            </button>
+                        </div>
+
+                    <div class="input-panels">
+                        <div class="input-panel" id="imagePanel">
+                            <div class="drop-zone" id="imageDropZone">
+                                <div class="drop-zone-icon">🖼️</div>
+                                <div class="drop-zone-text">拖拽图片到此处或点击上传</div>
+                                <div class="drop-zone-hint">支持 PNG, JPG, WEBP, GIF, BMP 格式</div>
+                                <input type="file" class="file-input" id="imageInput" accept="image/*" multiple>
+                            </div>
+                            <div class="preview-images" id="imagePreview"></div>
+                        </div>
+
+                        <div class="input-panel" id="documentPanel" style="display: none;">
+                            <div class="drop-zone" id="documentDropZone">
+                                <div class="drop-zone-icon">📄</div>
+                                <div class="drop-zone-text">拖拽文档到此处或点击上传</div>
+                                <div class="drop-zone-hint">支持 TXT, LOG, CSV, PDF 格式</div>
+                                <input type="file" class="file-input" id="documentInput" accept=".txt,.log,.csv,.pdf,.doc,.docx">
+                            </div>
+                        </div>
+
+                        <div class="input-panel" id="textPanel" style="display: none;">
+                            <textarea class="text-input" id="textInput" placeholder="请粘贴拦截日志或请求信息...
+
+示例格式:
+2024-01-15 10:23:45 [BLOCK] 192.168.1.100 - /admin/login.php - SQL注入攻击
+2024-01-15 10:24:12 [BLOCK] 10.0.0.50 - /api/users - 扫描攻击"></textarea>
+                        </div>
+                    </div>
+
+                    <button class="btn btn-primary analyze-btn" id="analyzeBtn" disabled>
+                        <span>🔍</span> 开始分析
+                    </button>
+                </div>
+                </div>
+
+                <!-- 牧云模块 -->
+                <div class="module-content" id="muyunModule">
+                    <div class="module-intro">
+                        <h3>☁️ 牧云 CTP 样本分析</h3>
+                        <p>上传恶意软件/可疑文件进行样本分析，识别是否为误报。支持PE文件、脚本文件、压缩包等多种格式。</p>
+                    </div>
+                    <div class="input-section">
+                        <div class="drop-zone" id="sampleDropZone" style="min-height:200px;">
+                            <div class="drop-zone-icon">🦠</div>
+                            <div class="drop-zone-text">拖拽样本文件到此处或点击上传</div>
+                            <div class="drop-zone-hint">支持 EXE, DLL, JS, VBS, PS1, JAR, ZIP 等样本文件</div>
+                            <input type="file" class="file-input" id="sampleInput" multiple>
+                        </div>
+                        <div class="preview-images" id="samplePreview"></div>
+                        <button class="btn btn-primary analyze-btn" id="analyzeSampleBtn" disabled>
+                            <span>🔬</span> 分析样本
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 洞鉴模块 -->
+                <div class="module-content" id="dongjianModule">
+                    <div class="module-intro">
+                        <h3>🔍 洞鉴 SAR 漏洞检测分析</h3>
+                        <p>分析漏洞扫描结果，对比官方漏洞库判断是否为误报。支持CVE编号查询、漏洞名称搜索、扫描报告导入。</p>
+                    </div>
+                    <div class="input-section">
+                        <div class="input-tabs">
+                            <button class="input-tab active" data-vuln="cve">
+                                <span>🔢</span> CVE查询
+                            </button>
+                            <button class="input-tab" data-vuln="name">
+                                <span>📝</span> 漏洞名称
+                            </button>
+                            <button class="input-tab" data-vuln="report">
+                                <span>📄</span> 扫描报告
+                            </button>
+                        </div>
+                        <div class="input-panel" id="cvePanel">
+                            <input type="text" class="text-input" id="cveInput" placeholder="输入CVE编号查询，如: CVE-2024-1234" style="min-height:60px;margin-bottom:12px;">
+                            <button class="btn btn-primary analyze-btn" id="queryCveBtn">
+                                <span>🔍</span> 查询漏洞库
+                            </button>
+                        </div>
+                        <div class="input-panel" id="namePanel" style="display:none;">
+                            <input type="text" class="text-input" id="vulnNameInput" placeholder="输入漏洞名称，如: Apache Log4j RCE" style="min-height:60px;margin-bottom:12px;">
+                            <button class="btn btn-primary analyze-btn" id="queryVulnBtn">
+                                <span>🔍</span> 查询漏洞库
+                            </button>
+                        </div>
+                        <div class="input-panel" id="reportPanel" style="display:none;">
+                            <div class="drop-zone" id="vulnReportDropZone">
+                                <div class="drop-zone-icon">📊</div>
+                                <div class="drop-zone-text">拖拽漏洞扫描报告到此处</div>
+                                <div class="drop-zone-hint">支持 XML, JSON, HTML 格式</div>
+                                <input type="file" class="file-input" id="vulnReportInput" accept=".xml,.json,.html">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card results-section-card">
+            <div class="card-header">
+                <div class="card-title">
+                    <span>📊</span> 分析结果
+                </div>
+                <div class="results-count" id="resultsCount" style="display: none;">
+                    共识别 <strong id="totalCount">0</strong> 条拦截请求
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="results-section">
+                    <div class="results-header" id="resultsHeader" style="display: none;">
+                        <div class="results-actions">
+                            <button class="btn btn-secondary" id="exportBtn">
+                                <span>📤</span> 导出报告
+                            </button>
+                        </div>
+                    </div>
+                    <div class="results-list" id="resultsList">
+                        <div class="empty-state">
+                            <div class="empty-icon">📋</div>
+                            <div class="empty-text">等待分析内容</div>
+                            <div class="empty-hint">请上传图片、文档或输入文字开始分析</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div class="toast" id="toast">
+        <span class="toast-icon">✅</span>
+        <span class="toast-message" id="toastMessage">操作成功</span>
+    </div>
+
+    <div class="export-modal" id="exportModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">导出分析报告</div>
+                <button class="modal-close" id="closeModal">&times;</button>
+            </div>
+            <div class="export-options">
+                <div class="export-option" data-format="markdown">
+                    <span class="export-icon">📝</span>
+                    <div class="export-info">
+                        <h4>Markdown 格式</h4>
+                        <p>适合技术文档和代码编辑器</p>
+                    </div>
+                </div>
+                <div class="export-option" data-format="text">
+                    <span class="export-icon">📃</span>
+                    <div class="export-info">
+                        <h4>纯文本格式</h4>
+                        <p>适合邮件和即时通讯</p>
+                    </div>
+                </div>
+                <div class="export-option" data-format="json">
+                    <span class="export-icon">💾</span>
+                    <div class="export-info">
+                        <h4>JSON 格式</h4>
+                        <p>适合程序处理和数据交换</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // pdfjsLib loaded after DOM
+
+        const App = {
+            state: {
+                inputType: 'image',
+                results: [],
+                totalAnalyzed: 0,
+                images: [],
+                textContent: ''
+            },
+
+            init() {
+                this.bindEvents();
+                this.bindModuleEvents();
+                this.initModuleTabs(); // 初始化模块特定事件
+                this.loadStats();
+            },
+
+            bindModuleEvents() {
+                var self = this;
+                // 绑定模块标签点击
+                var leichiTab = document.querySelector('button[data-module="leichi"]');
+                var muyunTab = document.querySelector('button[data-module="muyun"]');
+                var dongjianTab = document.querySelector('button[data-module="dongjian"]');
+                
+                if (leichiTab) leichiTab.onclick = function() { self.switchModule('leichi'); };
+                if (muyunTab) muyunTab.onclick = function() { self.switchModule('muyun'); };
+                if (dongjianTab) dongjianTab.onclick = function() { self.switchModule('dongjian'); };
+                
+                // 绑定输入类型标签
+                var imageTab = document.querySelector('button[data-type="image"]');
+                var docTab = document.querySelector('button[data-type="document"]');
+                var textTab = document.querySelector('button[data-type="text"]');
+                
+                if (imageTab) imageTab.onclick = function() { self.switchTab('image'); };
+                if (docTab) docTab.onclick = function() { self.switchTab('document'); };
+                if (textTab) textTab.onclick = function() { self.switchTab('text'); };
+            },
+
+            bindEvents() {
+                // 输入类型标签切换已移到bindModuleEvents
+
+                const imageDropZone = document.getElementById('imageDropZone');
+                imageDropZone.addEventListener('click', () => document.getElementById('imageInput').click());
+                imageDropZone.addEventListener('dragover', (e) => this.handleDragOver(e, imageDropZone));
+                imageDropZone.addEventListener('dragleave', () => imageDropZone.classList.remove('dragover'));
+                imageDropZone.addEventListener('drop', (e) => this.handleImageDrop(e));
+                document.getElementById('imageInput').addEventListener('change', (e) => this.handleImageSelect(e));
+
+                const documentDropZone = document.getElementById('documentDropZone');
+                documentDropZone.addEventListener('click', () => document.getElementById('documentInput').click());
+                documentDropZone.addEventListener('dragover', (e) => this.handleDragOver(e, documentDropZone));
+                documentDropZone.addEventListener('dragleave', () => documentDropZone.classList.remove('dragover'));
+                documentDropZone.addEventListener('drop', (e) => this.handleDocumentDrop(e));
+                document.getElementById('documentInput').addEventListener('change', (e) => this.handleDocumentSelect(e));
+
+                document.getElementById('textInput').addEventListener('input', (e) => {
+                    this.state.textContent = e.target.value;
+                    this.updateAnalyzeButton();
+                });
+
+                document.getElementById('analyzeBtn').addEventListener('click', () => this.analyze());
+                document.getElementById('exportBtn').addEventListener('click', () => this.showExportModal());
+                document.getElementById('closeModal').addEventListener('click', () => this.hideExportModal());
+                document.getElementById('exportModal').addEventListener('click', (e) => {
+                    if (e.target === e.currentTarget) this.hideExportModal();
+                });
+                document.querySelectorAll('.export-option').forEach(opt => {
+                    opt.addEventListener('click', () => this.exportReport(opt.dataset.format));
+                });
+            },
+
+            switchTab(type) {
+                this.state.inputType = type;
+                
+                // 更新标签状态
+                var inputTabs = document.getElementsByClassName('input-tab');
+                for (var i = 0; i < inputTabs.length; i++) {
+                    if (inputTabs[i].getAttribute('data-type') === type) {
+                        inputTabs[i].classList.add('active');
+                    } else {
+                        inputTabs[i].classList.remove('active');
+                    }
+                }
+                
+                // 更新面板显示
+                var panels = document.getElementsByClassName('input-panel');
+                for (var i = 0; i < panels.length; i++) {
+                    panels[i].style.display = 'none';
+                }
+                
+                var panel = document.getElementById(type + 'Panel');
+                if (panel) {
+                    panel.style.display = 'block';
+                }
+                
+                this.updateAnalyzeButton();
+            },
+
+            // 初始化模块特定事件
+            initModuleTabs() {
+                // 漏洞查询标签切换
+                document.querySelectorAll('[data-vuln]').forEach(tab => {
+                    tab.addEventListener('click', (e) => {
+                        const type = e.currentTarget.dataset.vuln;
+                        this.switchVulnTab(type);
+                    });
+                });
+
+                // 牧云样本上传
+                const sampleDropZone = document.getElementById('sampleDropZone');
+                if (sampleDropZone) {
+                    sampleDropZone.addEventListener('click', () => document.getElementById('sampleInput').click());
+                    sampleDropZone.addEventListener('dragover', (e) => this.handleDragOver(e, sampleDropZone));
+                    sampleDropZone.addEventListener('dragleave', () => sampleDropZone.classList.remove('dragover'));
+                    sampleDropZone.addEventListener('drop', (e) => this.handleSampleDrop(e));
+                }
+                
+                const sampleInput = document.getElementById('sampleInput');
+                if (sampleInput) {
+                    sampleInput.addEventListener('change', (e) => this.handleSampleSelect(e));
+                }
+
+                // 漏洞报告上传
+                const vulnReportDropZone = document.getElementById('vulnReportDropZone');
+                if (vulnReportDropZone) {
+                    vulnReportDropZone.addEventListener('click', () => document.getElementById('vulnReportInput').click());
+                    vulnReportDropZone.addEventListener('dragover', (e) => this.handleDragOver(e, vulnReportDropZone));
+                    vulnReportDropZone.addEventListener('dragleave', () => vulnReportDropZone.classList.remove('dragover'));
+                    vulnReportDropZone.addEventListener('drop', (e) => this.handleVulnReportDrop(e));
+                }
+
+                const vulnReportInput = document.getElementById('vulnReportInput');
+                if (vulnReportInput) {
+                    vulnReportInput.addEventListener('change', (e) => this.handleVulnReportSelect(e));
+                }
+
+                // CVE查询按钮
+                const queryCveBtn = document.getElementById('queryCveBtn');
+                if (queryCveBtn) {
+                    queryCveBtn.addEventListener('click', () => this.queryCVE());
+                }
+                
+                const queryVulnBtn = document.getElementById('queryVulnBtn');
+                if (queryVulnBtn) {
+                    queryVulnBtn.addEventListener('click', () => this.queryVulnByName());
+                }
+            },
+
+            switchModule(module) {
+                // 直接用ID隐藏所有模块，显示目标模块
+                var leichi = document.getElementById('leichiModule');
+                var muyun = document.getElementById('muyunModule');
+                var dongjian = document.getElementById('dongjianModule');
+                
+                if (leichi) leichi.style.display = 'none';
+                if (muyun) muyun.style.display = 'none';
+                if (dongjian) dongjian.style.display = 'none';
+                
+                document.getElementById(module + 'Module').style.display = 'block';
+                
+                // 更新按钮状态
+                var tabs = document.querySelectorAll('.module-tab');
+                tabs.forEach(function(tab) {
+                    tab.classList.remove('active');
+                });
+                
+                tabs.forEach(function(tab) {
+                    if (tab.dataset.module === module) {
+                        tab.classList.add('active');
+                    }
+                });
+                
+                // 重置结果
+                document.getElementById('resultsList').innerHTML = '<div class="empty-state"><div class="empty-icon">📋</div><div class="empty-text">等待分析</div></div>';
+                this.state.results = [];
+            },
+
+            switchVulnTab(type) {
+                document.querySelectorAll('[data-vuln]').forEach(tab => {
+                    tab.classList.toggle('active', tab.dataset.vuln === type);
+                });
+                document.querySelectorAll('#dongjianModule .input-panel').forEach(panel => {
+                    panel.style.display = 'none';
+                });
+                document.getElementById(`${type}Panel`).style.display = 'block';
+            },
+
+            // 牧云样本处理
+            handleSampleDrop(e) {
+                e.preventDefault();
+                const zone = document.getElementById('sampleDropZone');
+                zone.classList.remove('dragover');
+                const files = Array.from(e.dataTransfer.files);
+                if (files.length) this.addSamples(files);
+            },
+
+            handleSampleSelect(e) {
+                const files = Array.from(e.target.files);
+                if (files.length) this.addSamples(files);
+            },
+
+            addSamples(files) {
+                this.state.samples = files;
+                const container = document.getElementById('samplePreview');
+                container.innerHTML = files.map((f, i) => 
+                    `<div style="background:var(--primary);padding:12px;border-radius:8px;margin-bottom:8px;display:flex;align-items:center;gap:10px;">
+                        <span style="font-size:24px;">${this.getFileIcon(f.name)}</span>
+                        <div><div style="font-size:13px;">${f.name}</div><div style="font-size:11px;color:var(--text-secondary);">${(f.size/1024).toFixed(1)} KB</div></div>
+                    </div>`
+                ).join('');
+                document.getElementById('analyzeSampleBtn').disabled = false;
+            },
+
+            getFileIcon(filename) {
+                const ext = filename.split('.').pop().toLowerCase();
+                const icons = {'exe': '⚙️', 'dll': '📦', 'js': '📜', 'vbs': '📝', 'ps1': '💻', 'jar': '☕', 'zip': '📁', 'rar': '📁', '7z': '📁'};
+                return icons[ext] || '📄';
+            },
+
+            // 漏洞报告处理
+            handleVulnReportDrop(e) {
+                e.preventDefault();
+                const zone = document.getElementById('vulnReportDropZone');
+                zone.classList.remove('dragover');
+                const files = Array.from(e.dataTransfer.files);
+                if (files.length) this.processVulnReport(files[0]);
+            },
+
+            handleVulnReportSelect(e) {
+                const files = Array.from(e.target.files);
+                if (files.length) this.processVulnReport(files[0]);
+            },
+
+            async processVulnReport(file) {
+                try {
+                    const text = await this.readTextFile(file);
+                    this.analyzeVulnReport(text);
+                    this.showToast('报告解析成功');
+                } catch (err) {
+                    this.showToast('报告解析失败', 'error');
+                }
+            },
+
+            // CVE查询
+            queryCVE() {
+                const cveId = document.getElementById('cveInput').value.trim().toUpperCase();
+                if (!cveId) {
+                    this.showToast('请输入CVE编号', 'error');
+                    return;
+                }
+                
+                const result = this.checkVulnLibrary(cveId);
+                this.renderVulnResult([result]);
+            },
+
+            // 漏洞名称查询
+            queryVulnByName() {
+                const name = document.getElementById('vulnNameInput').value.trim();
+                if (!name) {
+                    this.showToast('请输入漏洞名称', 'error');
+                    return;
+                }
+                
+                const results = this.searchVulnByName(name);
+                this.renderVulnResult(results);
+            },
+
+            // 漏洞库数据
+            vulnLibrary: {
+                'CVE-2024-21762': {name: 'FortiOS SSL-VPN RCE', vendor: 'Fortinet', risk: 'critical', fpRate: 'low', reason: '严重的VPN设备漏洞，需重点关注'},
+                'CVE-2024-3400': {name: 'Palo Alto PAN-OS RCE', vendor: 'Palo Alto', risk: 'critical', fpRate: 'low', reason: '防火墙设备命令注入，真实漏洞'},
+                'CVE-2024-1709': {name: 'ConnectWise ScreenConnect RCE', vendor: 'ConnectWise', risk: 'critical', fpRate: 'medium', reason: 'RCE漏洞，已发布补丁'},
+                'CVE-2024-27198': {name: 'JetBrains TeamCity RCE', vendor: 'JetBrains', risk: 'critical', fpRate: 'medium', reason: 'CI/CD服务器漏洞，需关注'},
+                'CVE-2023-46805': {name: 'Ivanti Connect Secure RCE', vendor: 'Ivanti', risk: 'high', fpRate: 'medium', reason: 'VPN产品漏洞，已被利用'},
+                'CVE-2023-22515': {name: 'Atlassian Confluence RCE', vendor: 'Atlassian', risk: 'critical', fpRate: 'medium', reason: 'Confluence漏洞，广泛关注'},
+                'CVE-2023-22518': {name: 'Atlassian Confluence RCE', vendor: 'Atlassian', risk: 'critical', fpRate: 'medium', reason: 'Confluence漏洞，广泛关注'},
+                'CVE-2023-44487': {name: 'HTTP/2 Rapid Reset', vendor: 'HTTP/2', risk: 'high', fpRate: 'low', reason: '协议层DoS漏洞，需关注'},
+                'CVE-2023-50164': {name: 'Apache Struts RCE', vendor: 'Apache', risk: 'critical', fpRate: 'medium', reason: 'Struts框架漏洞，已发布补丁'},
+                'CVE-2023-4863': {name: 'Chrome WebRTC Heap Overflow', vendor: 'Google', risk: 'high', fpRate: 'low', reason: '浏览器漏洞，已修复'},
+                'CVE-2023-36884': {name: 'Microsoft Office RCE', vendor: 'Microsoft', risk: 'high', fpRate: 'medium', reason: 'Office漏洞，需用户交互'},
+                'CVE-2023-29360': {name: 'Microsoft SharePoint RCE', vendor: 'Microsoft', risk: 'high', fpRate: 'medium', reason: 'SharePoint漏洞，已修复'},
+                'CVE-2022-41040': {name: 'Microsoft Exchange SSRF', vendor: 'Microsoft', risk: 'high', fpRate: 'medium', reason: 'Exchange漏洞，需认证'},
+                'CVE-2022-41082': {name: 'Microsoft Exchange RCE', vendor: 'Microsoft', risk: 'critical', fpRate: 'medium', reason: 'ProxyShell利用链'},
+                'CVE-2021-44228': {name: 'Apache Log4j RCE', vendor: 'Apache', risk: 'critical', fpRate: 'low', reason: 'Log4j漏洞，历史著名'},
+                'CVE-2021-45046': {name: 'Apache Log4j DoS', vendor: 'Apache', risk: 'medium', fpRate: 'medium', reason: 'Log4j DoS，已修复'},
+                'CVE-2020-1472': {name: 'Zerologon', vendor: 'Microsoft', risk: 'critical', fpRate: 'low', reason: 'Netlogon漏洞，严重'},
+                'CVE-2019-19781': {name: 'Citrix ADC RCE', vendor: 'Citrix', risk: 'critical', fpRate: 'low', reason: 'ADC设备漏洞，严重'},
+                'CVE-2019-0708': {name: 'BlueKeep RDP RCE', vendor: 'Microsoft', risk: 'critical', fpRate: 'low', reason: 'RDP漏洞，蠕虫风险'},
+                'CVE-2017-0144': {name: 'EternalBlue SMB RCE', vendor: 'Microsoft', risk: 'critical', fpRate: 'low', reason: 'WannaCry利用代码'},
+            },
+
+            // 检查漏洞库
+            checkVulnLibrary(cveId) {
+                const vuln = this.vulnLibrary[cveId];
+                if (vuln) {
+                    return {
+                        cve: cveId,
+                        ...vuln,
+                        isFalsePositive: vuln.fpRate === 'high',
+                        analysis: `CVE-ID: ${cveId}
+漏洞名称: ${vuln.name}
+厂商: ${vuln.vendor}
+风险等级: ${vuln.risk}
+误报概率: ${vuln.fpRate}
+分析: ${vuln.reason}`,
+                        reply: this.generateVulnReply(cveId, vuln)
+                    };
+                }
+                // 未找到的CVE
+                return {
+                    cve: cveId,
+                    name: '未知漏洞',
+                    vendor: '未知',
+                    risk: 'unknown',
+                    fpRate: 'unknown',
+                    reason: '未在漏洞库中找到相关信息',
+                    isFalsePositive: false,
+                    analysis: `CVE-ID: ${cveId}
+状态: 未找到
+建议: 请人工核实该漏洞的有效性`,
+                    reply: `尊敬的客户，您好：
+
+关于您咨询的CVE-${cveId}漏洞，经过查询，该漏洞不在我们的已知漏洞库中。
+
+【分析结果】需要人工核实
+【建议】请提供更多漏洞详情或联系安全团队进行专业分析。
+
+感谢您的理解！`
+                };
+            },
+
+            // 按名称搜索漏洞
+            searchVulnByName(name) {
+                const results = [];
+                const nameLower = name.toLowerCase();
+                for (const [cve, vuln] of Object.entries(this.vulnLibrary)) {
+                    if (vuln.name.toLowerCase().includes(nameLower) || 
+                        vuln.vendor.toLowerCase().includes(nameLower) ||
+                        nameLower.includes(vuln.vendor.toLowerCase())) {
+                        results.push(this.checkVulnLibrary(cve));
+                    }
+                }
+                return results.length > 0 ? results : [this.checkVulnLibrary('UNKNOWN')];
+            },
+
+            // 生成漏洞回复
+            generateVulnReply(cveId, vuln) {
+                const isFP = vuln.fpRate === 'high';
+                return `尊敬的客户，您好：
+
+关于您咨询的漏洞 ${cveId}（${vuln.name}），我们进行了专业分析。
+
+【漏洞信息】
+- CVE编号: ${cveId}
+- 漏洞名称: ${vuln.name}
+- 影响厂商: ${vuln.vendor}
+- 风险等级: ${vuln.risk.toUpperCase()}
+
+【分析结果】
+${isFP ? '该漏洞误报可能性较高。' : '该漏洞为真实安全风险，需重点关注。'}
+
+【详细分析】
+${vuln.reason}
+
+【处理建议】
+${isFP ? '- 如已修复，建议忽略此漏洞告警
+- 持续关注官方补丁更新' : '- 建议立即评估受影响资产
+- 尽快应用官方安全补丁
+- 加强异常行为监控'}
+
+感谢您的理解与配合！
+如有疑问，请随时联系我们。`;
+            },
+
+            // 分析漏洞报告
+            analyzeVulnReport(text) {
+                const results = [];
+                // 提取CVE编号
+                const cvePattern = /CVE-\d{4}-\d{4,}/gi;
+                const cves = [...new Set(text.match(cvePattern) || [])];
+                
+                cves.forEach(cve => {
+                    results.push(this.checkVulnLibrary(cve.toUpperCase()));
+                });
+                
+                this.renderVulnResult(results);
+            },
+
+            // 渲染漏洞结果
+            renderVulnResult(results) {
+                const container = document.getElementById('resultsList');
+                const countEl = document.getElementById('resultsCount');
+                const headerEl = document.getElementById('resultsHeader');
+                
+                if (results.length === 0) {
+                    container.innerHTML = `<div class="empty-state">
+                        <div class="empty-icon">🔍</div>
+                        <div class="empty-text">未识别到漏洞信息</div>
+                    </div>`;
+                    return;
+                }
+
+                countEl.style.display = 'block';
+                headerEl.style.display = 'flex';
+                document.getElementById('totalCount').textContent = results.length;
+                
+                this.state.results = results;
+
+                container.innerHTML = results.map((r, i) => {
+                    const riskColor = r.risk === 'critical' ? 'var(--accent)' : r.risk === 'high' ? 'var(--warning)' : 'var(--success)';
+                    const fpClass = r.isFalsePositive ? 'false-positive' : '';
+                    
+                    return `<div class="result-card ${fpClass}" style="margin-bottom:16px;border-left:4px solid ${r.isFalsePositive ? 'var(--success)' : riskColor};">
+                        <div class="result-header" onclick="App.toggleDetail(${i})" style="padding:16px;cursor:pointer;">
+                            <div class="result-info" style="flex:1;">
+                                <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+                                    <span style="background:${riskColor};color:white;padding:4px 10px;border-radius:4px;font-size:12px;font-weight:600;">${r.risk.toUpperCase()}</span>
+                                    <span style="font-family:JetBrains Mono,monospace;font-size:14px;color:var(--warning);">${r.cve}</span>
+                                </div>
+                                <div style="font-size:15px;font-weight:600;margin-bottom:8px;">${r.name}</div>
+                                <div style="font-size:13px;color:var(--text-secondary);">厂商: ${r.vendor} | 误报概率: ${r.fpRate}</div>
+                            </div>
+                            <span style="font-size:12px;color:var(--text-secondary);">详情 ↩</span>
+                        </div>
+                        <div class="result-detail" style="display:none;padding:0 16px 16px;">
+                            <div class="detail-section" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border);">
+                                <div class="detail-title">📋 漏洞详情</div>
+                                <pre style="background:var(--primary);padding:12px;border-radius:6px;font-size:12px;overflow-x:auto;margin-top:8px;">${r.analysis}</pre>
+                            </div>
+                            <div class="detail-section">
+                                <div class="detail-title" style="display:flex;justify-content:space-between;">
+                                    <span>💬 建议回复</span>
+                                    <button class="copy-btn" onclick="event.stopPropagation();App.copyReply(${i})" style="position:static;">一键复制</button>
+                                </div>
+                                <div class="reply-box" style="margin-top:10px;">
+                                    <div class="reply-text" style="font-size:13px;white-space:pre-wrap;">${r.reply}</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>`;
+                }).join('');
+            },
+
+            handleDragOver(e, zone) {
+                e.preventDefault();
+                zone.classList.add('dragover');
+            },
+
+            handleImageDrop(e) {
+                e.preventDefault();
+                const zone = document.getElementById('imageDropZone');
+                zone.classList.remove('dragover');
+                const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'));
+                if (files.length) this.addImages(files);
+            },
+
+            handleImageSelect(e) {
+                const files = Array.from(e.target.files);
+                if (files.length) this.addImages(files);
+            },
+
+            addImages(files) {
+                files.forEach(file => {
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        this.state.images.push(e.target.result);
+                        this.renderImagePreviews();
+                        this.updateAnalyzeButton();
+                    };
+                    reader.readAsDataURL(file);
+                });
+            },
+
+
+            renderImagePreviews() {
+                const container = document.getElementById('imagePreview');
+                container.innerHTML = this.state.images.map((src, i) =>
+                    `<img src="${src}" class="preview-thumb" onclick="App.removeImage(${i})" title="点击删除">`
+                ).join('');
+            },
+
+            removeImage(index) {
+                this.state.images.splice(index, 1);
+                this.renderImagePreviews();
+                this.updateAnalyzeButton();
+            },
+
+            handleDocumentDrop(e) {
+                e.preventDefault();
+                const zone = document.getElementById('documentDropZone');
+                zone.classList.remove('dragover');
+                const files = Array.from(e.dataTransfer.files);
+                if (files.length) this.processDocument(files[0]);
+            },
+
+            handleDocumentSelect(e) {
+                const files = Array.from(e.target.files);
+                if (files.length) this.processDocument(files[0]);
+            },
+
+            async processDocument(file) {
+                const ext = file.name.split('.').pop().toLowerCase();
+                let text = '';
+
+                try {
+                    if (ext === 'pdf') {
+                        text = await this.parsePDF(file);
+                    } else if (ext === 'txt' || ext === 'log' || ext === 'csv') {
+                        text = await this.readTextFile(file);
+                    } else {
+                        this.showToast('不支持的文件格式', 'error');
+                        return;
+                    }
+
+                    document.getElementById('textInput').value = text;
+                    this.state.textContent = text;
+                    this.switchTab('text');
+                    this.updateAnalyzeButton();
+                    this.showToast(`已解析文档: ${file.name}`);
+                } catch (err) {
+                    console.error(err);
+                    this.showToast('文档解析失败', 'error');
+                }
+            },
+
+            async readTextFile(file) {
+                return new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = (e) => resolve(e.target.result);
+                    reader.onerror = reject;
+                    reader.readAsText(file);
+                });
+            },
+
+            async parsePDF(file) {
+                const arrayBuffer = await file.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                let text = '';
+
+                for (let i = 1; i <= pdf.numPages; i++) {
+                    const page = await pdf.getPage(i);
+                    const content = await page.getTextContent();
+                    text += content.items.map(item => item.str).join(' ') + '\n';
+                }
+
+                return text;
+            },
+
+            updateAnalyzeButton() {
+                const btn = document.getElementById('analyzeBtn');
+                const hasImages = this.state.images.length > 0;
+                const hasText = this.state.textContent.trim().length > 0;
+                btn.disabled = !(hasImages || hasText);
+            },
+
+            async analyze() {
+                const btn = document.getElementById('analyzeBtn');
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner" style="width:16px;height:16px;border-width:2px;margin:0;"></span> 分析中...';
+
+                try {
+                    let textContent = '';
+
+                    if (this.state.images.length > 0) {
+                        textContent = await this.recognizeImages();
+                    }
+
+                    if (this.state.textContent) {
+                        textContent += (textContent ? '\n' : '') + this.state.textContent;
+                    }
+
+                    const requests = this.parseRequests(textContent);
+                    this.state.results = requests.map((req, i) => this.analyzeRequest(req, i));
+
+                    this.renderResults();
+                    this.updateStats();
+                    this.showToast(`成功分析 ${requests.length} 条拦截请求`);
+                } catch (err) {
+                    console.error(err);
+                    this.showToast('分析失败，请重试', 'error');
+                } finally {
+                    btn.disabled = false;
+                    btn.innerHTML = '<span>🔍</span> 开始分析';
+                }
+            },
+
+            async recognizeImages() {
+                const results = [];
+                const progressBar = document.createElement('div');
+                progressBar.className = 'progress-bar';
+                progressBar.innerHTML = '<div class="progress-fill" style="width:0%"></div>';
+
+                const loading = document.querySelector('.results-list');
+                loading.innerHTML = `<div class="loading">
+                    <div class="spinner"></div>
+                    <div class="loading-text">正在识别图片文字...</div>
+                    ${progressBar.outerHTML}
+                </div>`;
+
+                for (let i = 0; i < this.state.images.length; i++) {
+                    const result = await Tesseract.recognize(this.state.images[i], 'chi_sim+eng', {
+                        logger: m => {
+                            if (m.status === 'recognizing text') {
+                                const fill = loading.querySelector('.progress-fill');
+                                if (fill) fill.style.width = `${((i + m.progress) / this.state.images.length) * 100}%`;
+                            }
+                        }
+                    });
+                    results.push(result.data.text);
+                }
+
+                return results.join('\n');
+            },
+
+            parseRequests(text) {
+                const requests = [];
+                const blocks = text.split(/(?=^[A-Z]{3,4}\s+\/)/m).filter(b => b.trim());
+
+                blocks.forEach(block => {
+                    const lines = block.split('\n').filter(l => l.trim());
+                    if (lines.length === 0) return;
+
+                    const firstLine = lines[0];
+                    const methodMatch = firstLine.match(/^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+(\S+)/);
+                    const httpVersionMatch = firstLine.match(/HTTP\/[\d.]+/);
+
+                    let host = '';
+                    let ip = '';
+                    let userAgent = '';
+
+                    lines.forEach(line => {
+                        if (line.toLowerCase().startsWith('host:')) {
+                            host = line.substring(5).trim();
+                        }
+                        if (line.toLowerCase().startsWith('x-forwarded-for:') || line.toLowerCase().startsWith('remote:')) {
+                            const ipMatch = line.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
+                            if (ipMatch) ip = ipMatch[1];
+                        }
+                        if (line.toLowerCase().startsWith('user-agent:')) {
+                            userAgent = line.substring(11).trim();
+                        }
+                    });
+
+                    if (!ip) {
+                        const ipInBlock = block.match(/(?:^|\s)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?:\s|$)/m);
+                        if (ipInBlock) ip = ipInBlock[1];
+                    }
+
+                    if (methodMatch) {
+                        requests.push({
+                            raw: block.trim(),
+                            ip: ip,
+                            method: methodMatch[1],
+                            url: methodMatch[2],
+                            host: host,
+                            userAgent: userAgent,
+                            timestamp: this.extractTimestamp(block),
+                            rule: this.extractRule(block),
+                        });
+                    }
+                });
+
+                if (requests.length === 0) {
+                    const lines = text.split('\n').filter(l => l.trim());
+                    const patterns = [
+                        /\[BLOCK\].*?(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}).*?(GET|POST|PUT|DELETE|PATCH)\s+(\/[^\s]+)/,
+                        /(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}).*?(GET|POST|PUT|DELETE|PATCH)\s+(\/[^\s]+).*?BLOCK/i,
+                        /\d{4}[-/]\d{2}[-/]\d{2}.*?(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}).*?(GET|POST|PUT|DELETE|PATCH)\s+(\/[^\s]+)/,
+                    ];
+
+                    lines.forEach(line => {
+                        for (const pattern of patterns) {
+                            const match = line.match(pattern);
+                            if (match) {
+                                requests.push({
+                                    raw: line,
+                                    ip: match[1],
+                                    method: match[2],
+                                    url: match[3],
+                                    timestamp: this.extractTimestamp(line),
+                                    rule: this.extractRule(line),
+                                });
+                                break;
+                            }
+                        }
+                    });
+
+                    if (requests.length === 0 && text.trim()) {
+                        const ipPattern = /(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/g;
+                        let match;
+                        while ((match = ipPattern.exec(text)) !== null) {
+                            requests.push({
+                                raw: text,
+                                ip: match[1],
+                                method: 'UNKNOWN',
+                                url: '/unknown',
+                                timestamp: null,
+                                rule: '未识别',
+                            });
+                        }
+                    }
+                }
+
+                return requests;
+            },
+
+            extractTimestamp(line) {
+                const match = line.match(/(\d{4}[-/]\d{2}[-/]\d{2}[\sT]\d{2}:\d{2}:\d{2})/);
+                return match ? match[1] : null;
+            },
+
+            extractRule(line) {
+                const match = line.match(/\[([^\]]+)\]|(?:rule|pattern|block)[:\s]+([^\s,]+)/i);
+                return match ? (match[1] || match[2]) : '未知规则';
+            },
+
+            analyzeRequest(req, index) {
+                const analysis = this.detectFalsePositive(req);
+                return {
+                    id: index + 1,
+                    ...req,
+                    ...analysis,
+                };
+            },
+
+            detectFalsePositive(req) {
+                const ip = req.ip || '';
+                const url = req.url || '';
+                const method = req.method || '';
+                const userAgent = req.userAgent || '';
+                const raw = req.raw || '';
+
+                const internalIPs = ['10.', '192.168.', '172.16.', '172.17.', '172.18.', '172.19.', '172.2', '172.30.', '172.31.'];
+                const whitelistPatterns = ['127.0.0.1', 'localhost', '0.0.0.0'];
+                const benignPatterns = ['/health', '/ping', '/status', '/favicon', '/robots.txt', '/.well-known', '/api/health'];
+                const crawlerPatterns = ['Googlebot', 'Bingbot', 'Baiduspider', 'Yandex', 'Sogou', 'DuckDuckBot'];
+                const sensitivePaths = ['/druid/', '/admin/', '/manage/', '/phpmyadmin/', '/.git/', '/.env'];
+
+                const legitServiceUA = ['Go-http-client', 'okhttp', 'Apache-HttpClient', 'Java', 'Python', 'Node.js', 'axios', 'requests', 'curl', 'Wget', 'HttpClient', 'Spring', 'Django', 'Flask', 'FastAPI', 'undici'];
+                const scannerUA = ['sqlmap', 'nikto', 'nmap', 'masscan', 'zap', 'burp', 'wpscan', 'metasploit', 'nessus', 'openvas', 'acunetix', 'netsparker'];
+                const browserUA = ['Mozilla', 'Chrome/', 'Firefox/', 'Safari/', 'Edge/'];
+
+                let reasons = [];
+                let probability = 'low';
+                let isFalsePositive = false;
+
+                if (internalIPs.some(prefix => ip.startsWith(prefix))) {
+                    reasons.push('来源IP为内网地址，通常为内部业务流量');
+                    isFalsePositive = true;
+                }
+                if (whitelistPatterns.includes(ip)) {
+                    reasons.push('来源IP为本地回环地址');
+                    isFalsePositive = true;
+                }
+                if (benignPatterns.some(p => url.toLowerCase().includes(p.toLowerCase()))) {
+                    reasons.push('请求路径为常规健康检查或静态资源');
+                    isFalsePositive = true;
+                }
+                if (sensitivePaths.some(p => url.toLowerCase().includes(p.toLowerCase()))) {
+                    reasons.push('⚠️ 请求路径包含敏感目录，需重点关注');
+                    probability = 'high';
+                }
+
+                if (scannerUA.some(ua => userAgent.toLowerCase().includes(ua.toLowerCase()))) {
+                    reasons.push('⚠️ User-Agent为安全扫描工具，存在真实攻击风险');
+                    probability = 'high';
+                } else if (browserUA.some(ua => userAgent.includes(ua))) {
+                    reasons.push('User-Agent显示为正常浏览器，可能是误报');
+                    if (!isFalsePositive) isFalsePositive = true;
+                } else if (legitServiceUA.some(ua => userAgent.includes(ua))) {
+                    reasons.push('User-Agent为正常的服务/SDK请求（如Go、Java、Python等）');
+                    isFalsePositive = true;
+                } else if (!userAgent || userAgent === '') {
+                    reasons.push('⚠️ 请求未携带User-Agent，可能为自动化工具');
+                    probability = 'high';
+                }
+
+                if (raw && crawlerPatterns.some(c => raw.includes(c))) {
+                    reasons.push('请求来自正常搜索引擎爬虫');
+                    isFalsePositive = true;
+                }
+
+                if (method === 'GET' && !url.includes('?') && !url.includes('=')) {
+                    reasons.push('GET请求且无参数，可能是正常页面访问');
+                }
+                if (method === 'HEAD') {
+                    reasons.push('HEAD请求通常用于检查资源存在性，风险较低');
+                    isFalsePositive = true;
+                }
+
+                if (raw) {
+                    if (raw.includes('X-Request-Id') || raw.includes('X-Request-ID')) {
+                        reasons.push('请求携带标准Request-ID，通常是正常业务请求');
+                        isFalsePositive = true;
+                    }
+                    if (raw.includes('Authorization') || raw.includes('X-Auth') || raw.includes('X-Signature')) {
+                        reasons.push('请求携带认证/签名信息，是正常的API调用');
+                        isFalsePositive = true;
+                    }
+                    if (raw.includes('Content-Type: application/json')) {
+                        reasons.push('请求为标准JSON格式，是常见的API请求');
+                    }
+                }
+
+                if (isFalsePositive && probability !== 'high') probability = 'high';
+                if (!isFalsePositive && reasons.length === 0) reasons.push('未能明确识别为误报，建议人工复核');
+
+                const reply = this.generateReply(req, reasons, isFalsePositive);
+
+                return { isFalsePositive, probability, reasons, reply };
+            },
+
+            generateReply(req, reasons, isFalsePositive) {
+                const ip = req.ip || '未知IP';
+                const url = req.url || '/';
+                const method = req.method || 'UNKNOWN';
+                const userAgent = req.userAgent || '未知';
+                const host = req.host || '未知';
+
+                let explanation = '';
+                let suggestion = '';
+
+                if (isFalsePositive) {
+                    const reasonText = reasons.filter(r => !r.startsWith('⚠️')).join('；');
+                    explanation = `经分析，该请求（${method} ${url}，来源IP: ${ip}，User-Agent: ${userAgent}）被误报的可能性很高。主要依据如下：${reasonText}。综合判断该请求为正常的业务流量或内部服务调用，而非真正的攻击行为。`;
+
+                    suggestion = `建议处理：将来源IP ${ip} 或请求路径 ${url} 加入白名单，避免后续正常请求被拦截；如需调整防护规则灵敏度，请联系安全团队。`;
+                } else {
+                    const riskText = reasons.join('；');
+                    explanation = `经分析，该请求（${method} ${url}，来源IP: ${ip}，User-Agent: ${userAgent}）存在一定的安全风险。风险特征：${riskText}。建议进一步核实请求来源和目的。`;
+
+                    suggestion = `建议操作：如确认为正常业务请求，请提供相关证明材料（如业务说明、调用方信息等），我们将根据实际情况调整防护策略；如确认为恶意请求，建议持续监控并加强防护。`;
+                }
+
+                const lines = [
+                    `尊敬的客户，您好：`,
+                    ``,
+                    `关于您咨询的拦截记录（${method} ${url}），我们进行了详细分析。`,
+                    ``,
+                    `【分析结果】${isFalsePositive ? '经确认，此请求为误报' : '此请求存在一定的安全风险特征'}。`,
+                    ``,
+                    `【详细说明】`,
+                    explanation,
+                    ``,
+                    `【处理建议】`,
+                    suggestion,
+                    ``,
+                    `感谢您的理解与配合！`,
+                    ``,
+                    `如有疑问，请随时联系我们。`,
+                ];
+
+                return lines.join('\n');
+            },
+            renderResults() {
+                const container = document.getElementById('resultsList');
+                const countEl = document.getElementById('resultsCount');
+                const headerEl = document.getElementById('resultsHeader');
+                const totalEl = document.getElementById('totalCount');
+
+                if (this.state.results.length === 0) {
+                    container.innerHTML = `<div class="empty-state">
+                        <div class="empty-icon">🔍</div>
+                        <div class="empty-text">未识别到拦截请求</div>
+                        <div class="empty-hint">请检查输入内容格式是否正确</div>
+                    </div>`;
+                    countEl.style.display = 'none';
+                    headerEl.style.display = 'none';
+                    return;
+                }
+
+                countEl.style.display = 'block';
+                headerEl.style.display = 'flex';
+                totalEl.textContent = this.state.results.length;
+
+                container.innerHTML = this.state.results.map((r, i) => {
+                    const method = r.method || 'UNKNOWN';
+                    const url = r.url || '/';
+                    const ip = r.ip || '未知IP';
+                    const mainReason = (r.reasons || []).filter(x => !x.startsWith('⚠️'))[0] || (r.reasons || [])[0] || '待分析';
+                    const isFP = r.isFalsePositive;
+                    const badgeClass = r.probability || 'low';
+                    
+                    return `<div class="result-card" style="margin-bottom:16px;border-left:4px solid ${isFP ? 'var(--success)' : 'var(--warning)'};">
+                        <div class="result-header" onclick="App.toggleDetail(${i})" style="padding:16px;cursor:pointer;">
+                            <div class="result-info" style="flex:1;">
+                                <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap;">
+                                    <span class="status-badge ${badgeClass}" style="font-size:12px;">${isFP ? '✅ 误报' : '⚠️ 风险'}</span>
+                                    <span class="meta-tag method" style="font-size:12px;">${method}</span>
+                                    <span class="meta-tag ip" style="font-size:12px;">${ip}</span>
+                                    <span style="font-size:12px;color:var(--text-secondary);">#${r.id}</span>
+                                </div>
+                                <div class="result-url" style="font-size:14px;font-weight:500;margin-bottom:10px;color:var(--warning);">${url}</div>
+                                <div style="font-size:13px;color:var(--text-primary);line-height:1.6;background:var(--primary);padding:12px;border-radius:8px;">
+                                    ${isFP ? '【误报分析】' : '【风险分析】'}${mainReason.replace(/^[⚠️ ]+/, '')}
+                                </div>
+                            </div>
+                            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
+                                <span style="font-size:12px;color:var(--text-secondary);background:var(--card-bg);padding:4px 10px;border-radius:12px;">详情 ↩</span>
+                            </div>
+                        </div>
+                        <div class="result-detail" id="detail-${i}" style="padding:0 16px 16px;">
+                            <div class="detail-section" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border);">
+                                <div class="detail-title" style="font-size:13px;">📋 原始请求</div>
+                                <pre style="background:var(--card-bg);padding:12px;border-radius:6px;font-size:11px;overflow-x:auto;max-height:120px;margin-top:8px;">${r.raw}</pre>
+                            </div>
+                            <div class="detail-section">
+                                <div class="detail-title" style="font-size:13px;">🔬 详细分析</div>
+                                <div class="analysis-box" style="margin-top:8px;">
+                                    ${(r.reasons || []).map(reason => `<div style="margin-bottom:6px;font-size:13px;">• ${reason}</div>`).join('')}
+                                </div>
+                            </div>
+                            <div class="detail-section">
+                                <div class="detail-title" style="font-size:13px;display:flex;align-items:center;justify-content:space-between;">
+                                    <span>💬 建议回复</span>
+                                    <button class="copy-btn" onclick="event.stopPropagation();App.copyReply(${i})" style="position:static;font-size:11px;padding:6px 12px;">一键复制</button>
+                                </div>
+                                <div class="reply-box" style="margin-top:10px;">
+                                    <div class="reply-text" style="font-size:13px;line-height:1.8;white-space:pre-wrap;">${r.reply}</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>`;
+                }).join('');
+            },
+
+            toggleDetail(index) {
+                const detail = document.getElementById(`detail-${index}`);
+                detail.classList.toggle('show');
+            },
+
+            copyReply(index) {
+                const reply = this.state.results[index].reply;
+                navigator.clipboard.writeText(reply).then(() => {
+                    this.showToast('复制成功');
+                });
+            },
+
+            updateStats() {
+                this.state.totalAnalyzed += this.state.results.length;
+                const falsePositives = this.state.results.filter(r => r.isFalsePositive).length;
+                const rate = this.state.results.length > 0
+                    ? Math.round((falsePositives / this.state.results.length) * 100)
+                    : 0;
+
+                document.getElementById('todayCount').textContent = this.state.totalAnalyzed;
+                document.getElementById('falsePositiveRate').textContent = `${rate}%`;
+
+                localStorage.setItem('fpStats', JSON.stringify({
+                    total: this.state.totalAnalyzed,
+                    rate: rate,
+                    date: new Date().toDateString()
+                }));
+            },
+
+            loadStats() {
+                const stats = JSON.parse(localStorage.getItem('fpStats') || '{}');
+                if (stats.date === new Date().toDateString()) {
+                    this.state.totalAnalyzed = stats.total || 0;
+                    document.getElementById('todayCount').textContent = this.state.totalAnalyzed;
+                    if (stats.rate !== undefined) {
+                        document.getElementById('falsePositiveRate').textContent = `${stats.rate}%`;
+                    }
+                }
+            },
+
+            showExportModal() {
+                document.getElementById('exportModal').classList.add('show');
+            },
+
+            hideExportModal() {
+                document.getElementById('exportModal').classList.remove('show');
+            },
+
+            exportReport(format) {
+                const results = this.state.results;
+                if (results.length === 0) {
+                    this.showToast('没有可导出的数据', 'error');
+                    return;
+                }
+
+                let content = '';
+                let filename = `拦截误报分析报告_${new Date().toISOString().slice(0,10)}`;
+                let mimeType = 'text/plain';
+
+                if (format === 'markdown') {
+                    content = this.generateMarkdown(results);
+                    filename += '.md';
+                    mimeType = 'text/markdown';
+                } else if (format === 'text') {
+                    content = this.generateText(results);
+                    filename += '.txt';
+                } else if (format === 'json') {
+                    content = JSON.stringify(results, null, 2);
+                    filename += '.json';
+                    mimeType = 'application/json';
+                }
+
+                const blob = new Blob([content], { type: mimeType });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                a.click();
+                URL.revokeObjectURL(url);
+
+                this.hideExportModal();
+                this.showToast('报告导出成功');
+            },
+
+            generateMarkdown(results) {
+                let md = `# 拦截误报分析报告\n\n`;
+                md += `**生成时间**: ${new Date().toLocaleString()}\n`;
+                md += `**总计**: ${results.length} 条拦截请求\n`;
+                md += `**误报数**: ${results.filter(r => r.isFalsePositive).length} 条\n\n`;
+                md += `---\n\n`;
+
+                results.forEach(r => {
+                    md += `## #${r.id} ${r.ip} - ${r.url}\n\n`;
+                    md += `- **方法**: ${r.method}\n`;
+                    md += `- **时间**: ${r.timestamp || '未知'}\n`;
+                    md += `- **规则**: ${r.rule}\n`;
+                    md += `- **误报概率**: ${r.probability}\n`;
+                    md += `- **分析结果**: ${r.isFalsePositive ? '✅ 误报' : '⚠️ 可疑'}\n\n`;
+                    md += `### 误报原因\n${r.reasons.map(reason => `- ${reason}`).join('\n')}\n\n`;
+                    md += `### 建议回复\n\`\`\`\n${r.reply}\n\`\`\`\n\n`;
+                    md += `---\n\n`;
+                });
+
+                return md;
+            },
+
+            generateText(results) {
+                let text = `拦截误报分析报告\n`;
+                text += `生成时间: ${new Date().toLocaleString()}\n`;
+                text += `总计: ${results.length} 条拦截请求\n`;
+                text += `误报数: ${results.filter(r => r.isFalsePositive).length} 条\n`;
+                text += `================================\n\n`;
+
+                results.forEach(r => {
+                    text += `[#${r.id}] ${r.ip} - ${r.url}\n`;
+                    text += `方法: ${r.method} | 时间: ${r.timestamp || '未知'} | 规则: ${r.rule}\n`;
+                    text += `误报概率: ${r.probability} | 分析结果: ${r.isFalsePositive ? '误报' : '可疑'}\n\n`;
+                    text += `误报原因:\n${r.reasons.map(reason => `- ${reason}`).join('\n')}\n\n`;
+                    text += `建议回复:\n${r.reply}\n\n`;
+                    text += `================================\n\n`;
+                });
+
+                return text;
+            },
+
+            showToast(message, type = 'success') {
+                const toast = document.getElementById('toast');
+                const icon = toast.querySelector('.toast-icon');
+                icon.textContent = type === 'error' ? '❌' : '✅';
+                document.getElementById('toastMessage').textContent = message;
+                toast.classList.add('show');
+                setTimeout(() => toast.classList.remove('show'), 3000);
+            }
+        };
+
+        document.addEventListener('DOMContentLoaded', () => {
+            console.log('DOMContentLoaded'); 
+            try {
+                if (typeof pdfjsLib !== 'undefined') {
+                    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+                }
+                App.init(); 
+            } catch(e) {
+                console.error('Init error:', e);
+                alert('Init error: ' + e.message);
+            }
+        });
+    </script>
+</body>
+</html>
