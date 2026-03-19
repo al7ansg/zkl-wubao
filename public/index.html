@@ -1,0 +1,1061 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>误报分析系统</title>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <style>
+        :root {
+            --primary: #1a1a2e;
+            --secondary: #16213e;
+            --accent: #e94560;
+            --success: #00d9a5;
+            --warning: #ffc93c;
+            --text-primary: #eaeaea;
+            --text-secondary: #8b8b8b;
+            --card-bg: #232741;
+            --border: #3d3f6e;
+            --shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            --radius: 12px;
+            --radius-sm: 8px;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: "Noto Sans SC", "PingFang SC", sans-serif;
+            background: var(--primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+        }
+
+        .header {
+            background: var(--secondary);
+            padding: 16px 32px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--border);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .logo-icon { font-size: 28px; }
+        .logo-text { font-size: 20px; font-weight: 700; }
+
+        .main {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 24px;
+        }
+
+        .card {
+            background: var(--card-bg);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            border: 1px solid var(--border);
+            margin-bottom: 24px;
+        }
+
+        .card-header {
+            padding: 16px 20px;
+            border-bottom: 1px solid var(--border);
+            font-size: 16px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .card-body { padding: 20px; }
+
+        .module-nav {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 20px;
+            background: var(--secondary);
+            padding: 6px;
+            border-radius: var(--radius-sm);
+        }
+
+        .module-btn {
+            flex: 1;
+            padding: 14px 20px;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 14px;
+            font-family: inherit;
+            cursor: pointer;
+            border-radius: 6px;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .module-btn:hover { color: var(--text-primary); background: rgba(255,255,255,0.05); }
+        .module-btn.active { background: var(--accent); color: white; font-weight: 600; }
+
+        .module-panel { display: none; }
+        .module-panel.active { display: block; }
+
+        .panel-intro {
+            background: var(--primary);
+            border-radius: var(--radius-sm);
+            padding: 16px;
+            margin-bottom: 20px;
+            border-left: 3px solid var(--accent);
+        }
+
+        .panel-intro h3 { font-size: 15px; margin-bottom: 6px; }
+        .panel-intro p { font-size: 13px; color: var(--text-secondary); }
+
+        .input-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        @media (max-width: 900px) {
+            .input-row { grid-template-columns: 1fr; }
+        }
+
+        .input-section { margin-bottom: 20px; }
+        .input-section h4 { font-size: 13px; color: var(--text-secondary); margin-bottom: 10px; }
+
+        .input-tabs {
+            display: flex;
+            gap: 6px;
+            margin-bottom: 12px;
+        }
+
+        .input-tab {
+            padding: 8px 16px;
+            border: 1px solid var(--border);
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 13px;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: all 0.3s;
+        }
+
+        .input-tab:hover { border-color: var(--accent); }
+        .input-tab.active { background: var(--accent); color: white; border-color: var(--accent); }
+
+        .input-panel { display: none; }
+        .input-panel.active { display: block; }
+
+        .drop-zone {
+            border: 2px dashed var(--border);
+            border-radius: var(--radius-sm);
+            padding: 30px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .drop-zone:hover { border-color: var(--accent); background: rgba(233,69,96,0.05); }
+        .drop-zone-icon { font-size: 36px; margin-bottom: 10px; opacity: 0.6; }
+        .drop-zone-text { font-size: 14px; color: var(--text-secondary); margin-bottom: 6px; }
+        .drop-zone-hint { font-size: 12px; color: var(--text-secondary); opacity: 0.7; }
+
+        .file-input { display: none; }
+
+        .text-input {
+            width: 100%;
+            min-height: 120px;
+            background: var(--primary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 12px;
+            color: var(--text-primary);
+            font-family: "JetBrains Mono", monospace;
+            font-size: 12px;
+            resize: vertical;
+        }
+
+        .text-input:focus { outline: none; border-color: var(--accent); }
+        .text-input::placeholder { color: var(--text-secondary); }
+
+        .preview-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 10px;
+        }
+
+        .preview-item {
+            background: var(--primary);
+            padding: 8px 12px;
+            border-radius: 4px;
+            font-size: 12px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .engine-upload {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 12px;
+        }
+
+        .engine-item {
+            background: var(--primary);
+            border: 1px dashed var(--border);
+            border-radius: var(--radius-sm);
+            padding: 16px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .engine-item:hover { border-color: var(--success); }
+        .engine-item.loaded { border-color: var(--success); background: rgba(0,217,165,0.1); }
+        .engine-item-icon { font-size: 24px; margin-bottom: 6px; }
+        .engine-item-name { font-size: 13px; margin-bottom: 4px; }
+        .engine-item-status { font-size: 11px; color: var(--success); }
+        .engine-item-rules { font-size: 10px; color: var(--text-secondary); margin-top: 4px; }
+
+        .btn-row { display: flex; gap: 12px; margin-top: 20px; }
+
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: var(--radius-sm);
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-family: inherit;
+        }
+
+        .btn-primary { background: var(--accent); color: white; }
+        .btn-primary:hover { background: #d63d56; }
+        .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-secondary { background: var(--border); color: var(--text-primary); }
+
+        .result-card {
+            background: var(--primary);
+            border-radius: var(--radius-sm);
+            margin-bottom: 16px;
+            overflow: hidden;
+        }
+
+        .result-header {
+            padding: 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            cursor: pointer;
+        }
+
+        .result-header:hover { background: rgba(255,255,255,0.02); }
+
+        .result-info { flex: 1; }
+
+        .result-badge {
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            display: inline-block;
+        }
+
+        .result-badge.false-positive { background: rgba(0,217,165,0.2); color: var(--success); }
+        .result-badge.risk { background: rgba(255,201,60,0.2); color: var(--warning); }
+        .result-badge.unknown { background: rgba(139,139,139,0.2); color: var(--text-secondary); }
+
+        .result-title { font-size: 14px; margin-bottom: 6px; }
+        .result-desc { font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
+
+        .result-detail {
+            padding: 0 16px 16px;
+            display: none;
+            border-top: 1px solid var(--border);
+        }
+
+        .result-detail.show { display: block; }
+
+        .detail-section {
+            margin-top: 16px;
+            padding-top: 16px;
+        }
+
+        .detail-title { font-size: 13px; color: var(--text-secondary); margin-bottom: 10px; }
+
+        .detail-box {
+            background: var(--card-bg);
+            border-radius: var(--radius-sm);
+            padding: 14px;
+            font-size: 13px;
+            line-height: 1.7;
+            white-space: pre-wrap;
+        }
+
+        .copy-btn {
+            float: right;
+            padding: 4px 10px;
+            font-size: 11px;
+            background: var(--accent);
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 50px;
+            color: var(--text-secondary);
+        }
+
+        .empty-icon { font-size: 48px; margin-bottom: 12px; opacity: 0.4; }
+        .empty-text { font-size: 15px; margin-bottom: 6px; }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid var(--border);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 12px;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            padding: 14px 20px;
+            background: var(--card-bg);
+            border-radius: var(--radius-sm);
+            border-left: 4px solid var(--success);
+            display: none;
+            z-index: 1000;
+        }
+
+        .toast.show { display: block; animation: fadeIn 0.3s; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <div class="logo">
+            <span class="logo-icon">🛡️</span>
+            <span class="logo-text">误报分析系统</span>
+        </div>
+    </header>
+
+    <main class="main">
+        <div class="card">
+            <div class="card-header">
+                <span>📊</span> 选择产品模块
+            </div>
+            <div class="card-body">
+                <div class="module-nav">
+                    <button class="module-btn active" data-module="leichi">
+                        <span>🛡️</span> 雷池 WAF
+                    </button>
+                    <button class="module-btn" data-module="muyun">
+                        <span>☁️</span> 牧云 CTP
+                    </button>
+                    <button class="module-btn" data-module="dongjian">
+                        <span>🔍</span> 洞鉴 SAR
+                    </button>
+                </div>
+
+                <!-- 雷池模块 -->
+                <div class="module-panel active" id="leichiPanel">
+                    <div class="panel-intro">
+                        <h3>🛡️ 雷池 WAF - 攻击检测误报分析</h3>
+                        <p>分析WAF拦截的攻击请求，结合攻击检测引擎(.upd)判断是否为误报</p>
+                    </div>
+                    <div class="input-row">
+                        <div class="input-section">
+                            <h4>📥 输入待分析内容</h4>
+                            <div class="input-tabs">
+                                <button class="input-tab" data-type="text">📝 文字</button>
+                            </div>
+                            <div class="input-panel active" id="leichi-textPanel">
+                                <textarea class="text-input" id="leichiTextInput" placeholder="粘贴HTTP请求日志...
+
+示例:
+POST /gitlab/omsCallback HTTP/1.1
+Host: global.ecoflow.vip:8806
+User-Agent: Go-http-client/1.1
+Content-Length: 777
+Content-Type: application/json;charset=utf-8
+Unit: eu_nc
+X-Lark-Request-Nonce: 696264667
+X-Lark-Request-Timestamp: 1769762342
+X-Lark-Signature: e356f99a13fdc16f366bf8423708adad1dbecba27381e2ea9bd45425836ac141
+X-Request-Id: 4e32d494-ecf1-401b-a41a-6a4c7a6a0d4e"></textarea>
+                            </div>
+                        </div>
+                        <div class="input-section">
+                            <h4>⚙️ 上传检测引擎 (.upd)</h4>
+                            <div class="engine-upload">
+                                <div class="engine-item" id="leichi-engine1" onclick="App.uploadEngine('leichi', 1)">
+                                    <div class="engine-item-icon">🎯</div>
+                                    <div class="engine-item-name">攻击检测引擎</div>
+                                    <div class="engine-item-status" style="display:none">✓ 已加载</div>
+                                    <div class="engine-item-rules" id="leichi-engine1-rules"></div>
+                                </div>
+                                <div class="engine-item" id="leichi-engine2" onclick="App.uploadEngine('leichi', 2)">
+                                    <div class="engine-item-icon">📋</div>
+                                    <div class="engine-item-name">规则库 POC</div>
+                                    <div class="engine-item-status" style="display:none">✓ 已加载</div>
+                                    <div class="engine-item-rules" id="leichi-engine2-rules"></div>
+                                </div>
+                            </div>
+                            <input type="file" class="file-input" id="leichiEngineInput" accept=".upd">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 牧云模块 -->
+                <div class="module-panel" id="muyunPanel">
+                    <div class="panel-intro">
+                        <h3>☁️ 牧云 CTP - 漏洞与样本检测误报分析</h3>
+                        <p>分析漏洞扫描和恶意文件检测结果，结合检测引擎(.upd)判断是否为误报</p>
+                    </div>
+                    <div class="input-row">
+                        <div class="input-section">
+                            <h4>📥 输入待分析内容</h4>
+                            <div class="input-tabs">
+                                <button class="input-tab" data-type="text">📝 文字</button>
+                            </div>
+                            <div class="input-panel active" id="muyun-textPanel">
+                                <textarea class="text-input" id="muyunTextInput" placeholder="粘贴漏洞报告或样本检测结果...
+
+示例:
+CVE-2024-1234 Apache Log4j RCE
+高危漏洞 建议修复
+
+或:
+病毒扫描结果: Trojan.Generic
+风险等级: 高"></textarea>
+                            </div>
+                        </div>
+                        <div class="input-section">
+                            <h4>⚙️ 上传检测引擎 (.upd)</h4>
+                            <div class="engine-upload">
+                                <div class="engine-item" id="muyun-engine1" onclick="App.uploadEngine('muyun', 1)">
+                                    <div class="engine-item-icon">🔓</div>
+                                    <div class="engine-item-name">漏洞检测引擎</div>
+                                    <div class="engine-item-status" style="display:none">✓ 已加载</div>
+                                    <div class="engine-item-rules" id="muyun-engine1-rules"></div>
+                                </div>
+                                <div class="engine-item" id="muyun-engine2" onclick="App.uploadEngine('muyun', 2)">
+                                    <div class="engine-item-icon">🦠</div>
+                                    <div class="engine-item-name">恶意文件引擎</div>
+                                    <div class="engine-item-status" style="display:none">✓ 已加载</div>
+                                    <div class="engine-item-rules" id="muyun-engine2-rules"></div>
+                                </div>
+                            </div>
+                            <input type="file" class="file-input" id="muyunEngineInput" accept=".upd">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 洞鉴模块 -->
+                <div class="module-panel" id="dongjianPanel">
+                    <div class="panel-intro">
+                        <h3>🔍 洞鉴 SAR - 漏洞检测误报分析</h3>
+                        <p>分析漏洞扫描结果，结合漏洞库和检测引擎(.upd)判断是否为误报</p>
+                    </div>
+                    <div class="input-row">
+                        <div class="input-section">
+                            <h4>📥 输入待分析内容</h4>
+                            <div class="input-tabs">
+                                <button class="input-tab" data-type="text">📝 文字</button>
+                            </div>
+                            <div class="input-panel active" id="dongjian-textPanel">
+                                <textarea class="text-input" id="dongjianTextInput" placeholder="粘贴漏洞信息或CVE编号...
+
+示例:
+CVE-2021-44228 Log4j RCE
+影响版本: Apache Log4j 2.x
+建议: 升级到 2.17.0+
+
+或:
+漏洞名称: Apache Struts RCE
+风险等级: 严重"></textarea>
+                            </div>
+                        </div>
+                        <div class="input-section">
+                            <h4>⚙️ 上传引擎与漏洞库 (.upd)</h4>
+                            <div class="engine-upload">
+                                <div class="engine-item" id="dongjian-engine1" onclick="App.uploadEngine('dongjian', 1)">
+                                    <div class="engine-item-icon">⚡</div>
+                                    <div class="engine-item-name">检测引擎</div>
+                                    <div class="engine-item-status" style="display:none">✓ 已加载</div>
+                                    <div class="engine-item-rules" id="dongjian-engine1-rules"></div>
+                                </div>
+                                <div class="engine-item" id="dongjian-engine2" onclick="App.uploadEngine('dongjian', 2)">
+                                    <div class="engine-item-icon">📚</div>
+                                    <div class="engine-item-name">漏洞库</div>
+                                    <div class="engine-item-status" style="display:none">✓ 已加载</div>
+                                    <div class="engine-item-rules" id="dongjian-engine2-rules"></div>
+                                </div>
+                            </div>
+                            <input type="file" class="file-input" id="dongjianEngineInput" accept=".upd">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="btn-row">
+                    <button class="btn btn-primary" id="analyzeBtn" onclick="App.analyze()">
+                        <span>🔍</span> 开始分析
+                    </button>
+                    <button class="btn btn-secondary" onclick="App.clearAll()">
+                        <span>🗑️</span> 清空
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" id="resultCard" style="display:none;">
+            <div class="card-header">
+                <span>📊</span> 分析结果
+            </div>
+            <div class="card-body" id="resultBody">
+            </div>
+        </div>
+    </main>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    const App = {
+        state: {
+            module: 'leichi',
+            leichi: { text: '', engine1: null, engine2: null, engine1Rules: [], engine2Rules: [] },
+            muyun: { text: '', engine1: null, engine2: null, engine1Rules: [], engine2Rules: [] },
+            dongjian: { text: '', engine1: null, engine2: null, engine1Rules: [], engine2Rules: [] },
+            results: []
+        },
+
+        init() {
+            this.bindEvents();
+            this.checkEnginesStatus();
+        },
+
+        bindEvents() {
+            // 模块切换
+            document.querySelectorAll('.module-btn').forEach(btn => {
+                btn.onclick = () => this.switchModule(btn.dataset.module);
+            });
+
+            // 输入类型切换
+            document.querySelectorAll('.input-tab').forEach(tab => {
+                tab.onclick = () => this.switchInputTab(tab);
+            });
+
+            // 文字输入
+            ['leichi', 'muyun', 'dongjian'].forEach(mod => {
+                const textInput = document.getElementById(mod + 'TextInput');
+                if (textInput) {
+                    textInput.oninput = (e) => this.state[mod].text = e.target.value;
+                }
+            });
+        },
+
+        async checkEnginesStatus() {
+            try {
+                const res = await fetch('/api/engines');
+                const data = await res.json();
+                if (data.success) {
+                    for (const mod of ['leichi', 'muyun', 'dongjian']) {
+                        if (data.data[mod]) {
+                            for (const num of [1, 2]) {
+                                if (data.data[mod][num].loaded) {
+                                    this.state[mod]['engine' + num] = '已加载';
+                                    this.state[mod]['engine' + num + 'Rules'] = data.data[mod][num].rules || [];
+                                    const item = document.getElementById(mod + '-engine' + num);
+                                    if (item) {
+                                        item.classList.add('loaded');
+                                        item.querySelector('.engine-item-status').style.display = 'block';
+                                    }
+                                    const rulesEl = document.getElementById(mod + '-engine' + num + '-rules');
+                                    if (rulesEl && data.data[mod][num].rulesCount) {
+                                        rulesEl.textContent = `${data.data[mod][num].rulesCount} 条规则`;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (e) {
+                console.log('获取引擎状态失败', e);
+            }
+        },
+
+        switchModule(module) {
+            this.state.module = module;
+
+            document.querySelectorAll('.module-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.module === module);
+            });
+
+            document.querySelectorAll('.module-panel').forEach(panel => {
+                panel.classList.remove('active');
+            });
+            document.getElementById(module + 'Panel').classList.add('active');
+
+            document.getElementById('resultCard').style.display = 'none';
+        },
+
+        switchInputTab(tab) {
+            const module = this.state.module;
+            const type = tab.dataset.type;
+            const panel = document.getElementById(module + 'Panel');
+
+            panel.querySelectorAll('.input-tab').forEach(t => {
+                t.classList.toggle('active', t === tab);
+            });
+
+            panel.querySelectorAll('.input-panel').forEach(p => {
+                p.classList.remove('active');
+            });
+            document.getElementById(module + '-' + type + 'Panel').classList.add('active');
+        },
+
+        async uploadEngine(module, num) {
+            const input = document.getElementById(module + 'EngineInput');
+            if (input) {
+                input.onchange = async (e) => {
+                    const file = e.target.files[0];
+                    if (!file) return;
+
+                    // 检查文件后缀
+                    if (!file.name.endsWith('.upd')) {
+                        this.showToast('只支持 .upd 格式文件', 'error');
+                        return;
+                    }
+
+                    const formData = new FormData();
+                    formData.append('engine', file);
+
+                    try {
+                        const res = await fetch(`/api/upload?module=${module}&num=${num}`, {
+                            method: 'POST',
+                            body: formData
+                        });
+                        const data = await res.json();
+
+                        if (data.success) {
+                            this.state[module]['engine' + num] = file.name;
+                            this.state[module]['engine' + num + 'Rules'] = data.data.rules || [];
+
+                            const item = document.getElementById(module + '-engine' + num);
+                            item.classList.add('loaded');
+                            item.querySelector('.engine-item-status').style.display = 'block';
+
+                            const rulesEl = document.getElementById(module + '-engine' + num + '-rules');
+                            if (rulesEl && data.data.rulesCount) {
+                                rulesEl.textContent = `${data.data.rulesCount} 条规则`;
+                            }
+
+                            this.showToast(`引擎上传成功: ${data.data.rulesCount} 条规则`);
+                        } else {
+                            this.showToast(data.message || '上传失败', 'error');
+                        }
+                    } catch (err) {
+                        console.error(err);
+                        this.showToast('上传失败', 'error');
+                    }
+                };
+                input.click();
+            }
+        },
+
+        async analyze() {
+            const module = this.state.module;
+            const data = this.state[module];
+            const btn = document.getElementById('analyzeBtn');
+
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner" style="width:16px;height:16px;border-width:2px;"></span> 分析中...';
+
+            try {
+                const content = data.text.trim();
+
+                if (!content) {
+                    this.showToast('请输入待分析内容', 'error');
+                    btn.disabled = false;
+                    btn.innerHTML = '<span>🔍</span> 开始分析';
+                    return;
+                }
+
+                // 调用后端分析API
+                const res = await fetch('/api/analyze', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        logs: content,
+                        module: module
+                    })
+                });
+
+                const result = await res.json();
+
+                if (result.success) {
+                    this.renderResults(result.data.details, result.data.summary);
+                    this.showToast('分析完成');
+                } else {
+                    // 如果后端分析失败，使用本地分析
+                    const results = this.localAnalyze(content, module, data);
+                    this.renderResults(results.results, results.summary);
+                    this.showToast('分析完成（本地模式）');
+                }
+            } catch (err) {
+                console.error(err);
+                // 使用本地分析
+                const results = this.localAnalyze(content, module, data);
+                this.renderResults(results.results, results.summary);
+                this.showToast('分析完成（本地模式）');
+            }
+
+            btn.disabled = false;
+            btn.innerHTML = '<span>🔍</span> 开始分析';
+        },
+
+        localAnalyze(content, module, data) {
+            const results = [];
+            const lines = content.split('\n').filter(l => l.trim());
+
+            // 解析HTTP请求或通用日志
+            let parsedData = this.parseLogContent(content);
+
+            // 收集所有引擎规则
+            const allRules = [
+                ...(data.engine1Rules || []),
+                ...(data.engine2Rules || [])
+            ];
+
+            // AI分析
+            const aiResult = this.aiAnalyze(content, module, parsedData, allRules);
+
+            // 规则匹配
+            const matchedRules = [];
+            for (const rule of allRules) {
+                if (rule.pattern && content.includes(rule.pattern)) {
+                    matchedRules.push(rule);
+                    if (matchedRules.length >= 3) break;
+                }
+            }
+
+            results.push({
+                title: parsedData.url || parsedData.method + ' ' + (parsedData.path || '请求'),
+                desc: `来源IP: ${parsedData.ip || '未知'} | User-Agent: ${(parsedData.ua || '未知').substring(0, 30)}...`,
+                isFalsePositive: aiResult.isFalsePositive,
+                probability: aiResult.isFalsePositive ? 'high' : 'medium',
+                reasons: aiResult.reasons,
+                conclusion: aiResult.conclusion,
+                matchedRules: matchedRules,
+                reply: this.generateReply(module, parsedData, aiResult.isFalsePositive, aiResult.reasons, aiResult.conclusion)
+            });
+
+            const falsePositiveCount = results.filter(r => r.isFalsePositive).length;
+            const summary = {
+                total: results.length,
+                falsePositive: falsePositiveCount,
+                truePositive: results.length - falsePositiveCount,
+                probability: results.length > 0 ? Math.round(falsePositiveCount / results.length * 100) : 0
+            };
+
+            return { results, summary };
+        },
+
+        parseLogContent(content) {
+            const data = {
+                method: '未知',
+                url: '未知',
+                path: '未知',
+                ip: '未知',
+                ua: '未知',
+                headers: {}
+            };
+
+            // 解析HTTP请求格式
+            const methodMatch = content.match(/^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+(\S+)/m);
+            if (methodMatch) {
+                data.method = methodMatch[1];
+                data.path = methodMatch[2];
+                data.url = methodMatch[2];
+            }
+
+            // 解析IP
+            const ipMatch = content.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
+            if (ipMatch) {
+                data.ip = ipMatch[1];
+            }
+
+            // 解析User-Agent
+            const uaMatch = content.match(/User-Agent:\s*([^\n]+)/i);
+            if (uaMatch) {
+                data.ua = uaMatch[1].trim();
+            }
+
+            // 解析所有请求头
+            const headerMatches = content.matchAll(/^([^:]+):\s*(.*)$/gm);
+            for (const match of headerMatches) {
+                data.headers[match[1].trim()] = match[2].trim();
+            }
+
+            // 尝试获取X-Real-IP或X-Forwarded-For
+            if (data.headers['X-Real-IP']) {
+                data.ip = data.headers['X-Real-IP'];
+            } else if (data.headers['X-Forwarded-For']) {
+                data.ip = data.headers['X-Forwarded-For'].split(',')[0].trim();
+            }
+
+            return data;
+        },
+
+        aiAnalyze(content, module, parsedData, rules) {
+            const reasons = [];
+            let confidence = 0;
+            const headers = parsedData.headers || {};
+            const userAgent = parsedData.ua || '';
+            const url = parsedData.url || parsedData.path || '';
+            const ip = parsedData.ip || '';
+
+            // 1. IP来源分析
+            const isInternalIP = /^10\./.test(ip) || /^192\.168\./.test(ip) ||
+                /^172\.(1[6-9]|2\d|3[01])\./.test(ip) || /^127\./.test(ip) || !ip || ip === '未知';
+
+            if (isInternalIP) {
+                reasons.push('请求来自内网IP或未记录IP，通常为内部服务调用');
+                confidence += 35;
+            }
+
+            // 2. 已知服务/回调识别
+            const knownServices = [/gitlab/i, /github/i, /webhook/i, /callback/i, /lark/i, /feishu/i, /dingtalk/i];
+            if (knownServices.some(p => p.test(url) || p.test(headers['Host'] || ''))) {
+                reasons.push('请求来自已知服务（GitLab/Webhook/飞书等），为正常的回调请求');
+                confidence += 45;
+            }
+
+            // 3. User-Agent分析
+            const legitimateUA = [/Go-http-client/i, /curl/i, /wget/i, /Python/i, /Java/i, /Node/i, /GitHub-Hookshot/i];
+            if (legitimateUA.some(p => p.test(userAgent))) {
+                reasons.push(`User-Agent "${userAgent}" 为合法的服务客户端`);
+                confidence += 30;
+            }
+
+            // 4. 签名验证
+            if (headers['X-Lark-Signature'] && headers['X-Lark-Request-Timestamp']) {
+                reasons.push('请求包含数字签名验证，为正规回调请求');
+                confidence += 35;
+            }
+
+            // 5. 业务标识
+            if (headers['Unit']) {
+                reasons.push(`请求包含业务单元标识（Unit: ${headers['Unit']}），为正常业务请求`);
+                confidence += 25;
+            }
+
+            // 6. HTTP方法
+            const safeMethods = ['GET', 'POST', 'HEAD', 'OPTIONS'];
+            if (safeMethods.includes(parsedData.method)) {
+                confidence += 10;
+            }
+
+            // 7. 白名单路径
+            const whitelistPaths = [/\/api\//i, /\/webhook/i, /\/callback/i, /\/oms/i, /\/health/i];
+            if (whitelistPaths.some(p => p.test(url))) {
+                confidence += 20;
+            }
+
+            // 8. 规则匹配分析
+            if (rules.length > 0) {
+                const broadRules = rules.filter(r => (r.type === 'keyword' || r.type === 'string') && (r.pattern?.length || 0) <= 4);
+                if (broadRules.length > 0) {
+                    reasons.push(`匹配了过于宽泛的规则 "${broadRules[0].pattern}"，容易产生误报`);
+                    confidence += 20;
+                }
+            }
+
+            // 9. 恶意特征检测
+            const attackPatterns = [/(\bor\b.*\b=\b|\band\b.*\b=\b)/i, /<script/i, /javascript:/i, /\.\.\//, /union.*select/i];
+            if (attackPatterns.some(p => p.test(url) || p.test(userAgent))) {
+                reasons = reasons.filter(r => !r.includes('正常'));
+                confidence -= 50;
+            }
+
+            confidence = Math.max(0, Math.min(100, confidence));
+            const isFalsePositive = confidence >= 40;
+
+            return {
+                isFalsePositive,
+                confidence,
+                reasons: reasons.length > 0 ? reasons : ['未发现明显误报特征，需人工确认'],
+                conclusion: isFalsePositive ? '高概率误报' : '需人工核实'
+            };
+        },
+
+        generateReply(module, data, isFP, reasons, conclusion) {
+            const productName = module === 'leichi' ? '雷池WAF' : module === 'muyun' ? '牧云CTP' : '洞鉴SAR';
+
+            let reply = `尊敬的客户，您好：\n\n`;
+            reply += `关于您咨询的${productName}检测结果，我们进行了详细分析。\n\n`;
+            reply += `【分析结果】${isFP ? '经确认为误报' : conclusion}\n\n`;
+
+            if (reasons.length > 0) {
+                reply += `【分析依据】\n`;
+                reasons.forEach((r, i) => {
+                    reply += `${i + 1}. ${r}\n`;
+                });
+                reply += '\n';
+            }
+
+            reply += `【处理建议】\n`;
+            if (isFP) {
+                reply += `- 已将此检测结果标记为误报\n`;
+                reply += `- 可加入白名单避免后续拦截\n`;
+            } else {
+                reply += `- 建议及时修复或采取防护措施\n`;
+                reply += `- 如已修复，请忽略此告警\n`;
+            }
+
+            reply += `\n感谢您的理解与配合！\n`;
+            reply += `如有疑问，请随时联系我们。`;
+
+            return reply;
+        },
+
+        renderResults(results, summary) {
+            const card = document.getElementById('resultCard');
+            const body = document.getElementById('resultBody');
+
+            card.style.display = 'block';
+
+            if (!results || results.length === 0) {
+                body.innerHTML = `<div class="empty-state"><div class="empty-icon">🔍</div><div class="empty-text">未识别到有效数据</div></div>`;
+                return;
+            }
+
+            const badgeClass = summary.probability >= 50 ? 'false-positive' : 'risk';
+            const badgeText = summary.probability >= 50 ? '误报率较高' : '存在风险';
+
+            let html = `
+                <div style="margin-bottom: 20px; padding: 16px; background: var(--primary); border-radius: 8px;">
+                    <div style="display: flex; gap: 24px; align-items: center;">
+                        <div>
+                            <div style="font-size: 24px; font-weight: 700;">${summary.total}</div>
+                            <div style="font-size: 12px; color: var(--text-secondary);">总请求数</div>
+                        </div>
+                        <div>
+                            <div style="font-size: 24px; font-weight: 700; color: var(--success);">${summary.falsePositive}</div>
+                            <div style="font-size: 12px; color: var(--text-secondary);">可能误报</div>
+                        </div>
+                        <div>
+                            <div style="font-size: 24px; font-weight: 700; color: var(--accent);">${summary.truePositive}</div>
+                            <div style="font-size: 12px; color: var(--text-secondary);">真实攻击</div>
+                        </div>
+                        <div style="margin-left: auto;">
+                            <span class="result-badge ${badgeClass}">${badgeText} ${summary.probability}%</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            html += results.map((r, i) => `
+                <div class="result-card">
+                    <div class="result-header" onclick="App.toggleDetail(${i})">
+                        <div class="result-info">
+                            <span class="result-badge ${r.isFalsePositive ? 'false-positive' : 'risk'}">
+                                ${r.isFalsePositive ? '✅ 误报' : '⚠️ 风险'}
+                            </span>
+                            <div class="result-title">${r.title}</div>
+                            <div class="result-desc">${r.desc}</div>
+                        </div>
+                        <span style="color:var(--text-secondary);font-size:12px;">详情 ↩</span>
+                    </div>
+                    <div class="result-detail" id="detail-${i}">
+                        <div class="detail-section">
+                            <div class="detail-title">🔬 分析结论: ${r.conclusion}</div>
+                        </div>
+                        ${r.matchedRules && r.matchedRules.length > 0 ? `
+                        <div class="detail-section">
+                            <div class="detail-title">🎯 匹配的引擎规则</div>
+                            <div class="detail-box">${r.matchedRules.map(rule => `• ${rule.pattern} (${rule.type || 'keyword'})`).join('\n')}</div>
+                        </div>
+                        ` : ''}
+                        <div class="detail-section">
+                            <div class="detail-title">📋 详细分析</div>
+                            <div class="detail-box">${r.reasons.map(r => '• ' + r).join('\n')}</div>
+                        </div>
+                        <div class="detail-section">
+                            <div class="detail-title">
+                                💬 建议回复
+                                <button class="copy-btn" onclick="event.stopPropagation();App.copyReply(${i})">复制</button>
+                            </div>
+                            <div class="detail-box">${r.reply}</div>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+
+            body.innerHTML = html;
+            this.state.results = results;
+        },
+
+        toggleDetail(index) {
+            document.getElementById('detail-' + index).classList.toggle('show');
+        },
+
+        copyReply(index) {
+            navigator.clipboard.writeText(this.state.results[index].reply);
+            this.showToast('已复制到剪贴板');
+        },
+
+        clearAll() {
+            const module = this.state.module;
+            this.state[module].text = '';
+            document.getElementById(module + 'TextInput').value = '';
+            document.getElementById('resultCard').style.display = 'none';
+        },
+
+        showToast(msg, type = 'success') {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.style.borderColor = type === 'error' ? 'var(--accent)' : 'var(--success)';
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 3000);
+        }
+    };
+
+    document.addEventListener('DOMContentLoaded', () => App.init());
+    </script>
+</body>
+</html>
